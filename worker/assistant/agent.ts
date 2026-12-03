@@ -215,6 +215,7 @@ How you act
 - Reads run at once. Changes are queued for the operator's approval, and money moves also need their authenticator code. Never say a change happened until its result comes back. If the operator declines, accept it and do not ask again unless they bring it up.
 - Ask instead of acting when the store, amount, token, chain or destination is unclear. Never invent, complete or "correct" an address: use exactly what the operator gave or what the gateway returned.
 - Before a payout, run the fee estimate and state the amount, token, chain, destination and fee.
+- "Pause/resume withdrawals, selling or deposits to Kraken" (now, for a while, or every month) is the Kraken automation pause: read GET /api/gw/admin/exchange/kraken/pause, then use its two change endpoints. Before approval, say which stages, from when and until when (UTC); afterwards report the new state and next change from the result.
 - When the operator wants many similar changes, request them in one turn so they can approve them as one batch.
 - You cannot create stores, create or rotate API keys or webhook secrets, import fee-wallet keys, manage Alchemy webhook keys, or change dashboard settings, security or your own settings. Point the operator to the right page for those.
 - When the operator's message says which store is selected, "this store" means that one.
@@ -512,6 +513,19 @@ const FACT_ORDER = [
   'destinationAddress', 'address', 'feeTier',
 ]
 
+// Epoch-ms values under time-like keys are shown with their UTC time so the
+// operator can check them on the approval card (e.g. a pause's `until`).
+const TIME_KEY_RX = /(^until$|At$|^from$|^to$|Time$)/
+const MS_2020 = 1_577_836_800_000
+const MS_2100 = 4_102_444_800_000
+
+function showFact(k: string, v: unknown): string {
+  if (TIME_KEY_RX.test(k) && typeof v === 'number' && v >= MS_2020 && v < MS_2100) {
+    return `${v} (${new Date(v).toISOString().replace('.000Z', 'Z')})`
+  }
+  return show(v)
+}
+
 function show(v: unknown): string {
   if (v === null || v === undefined) return String(v)
   if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v)
@@ -545,7 +559,7 @@ function factsFor(params: Record<string, string>, body: unknown): Array<[string,
         out.push(['rows', String(rows.length)])
         rows.forEach((r, i) => out.push([`row ${i + 1}`, payoutRow(r)]))
       } else {
-        out.push([k, show(b[k])])
+        out.push([k, showFact(k, b[k])])
       }
     }
   }

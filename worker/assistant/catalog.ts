@@ -120,6 +120,7 @@ export const ENDPOINTS: Endpoint[] = [
   { method: 'GET', path: `${GW}/treasury/transfers`, risk: 'read', label: 'Treasury transfers' },
   { method: 'GET', path: `${GW}/exchange/kraken`, risk: 'read', label: 'Kraken exchange status' },
   { method: 'GET', path: `${GW}/exchange/kraken/actions`, risk: 'read', label: 'Kraken exchange actions' },
+  { method: 'GET', path: `${GW}/exchange/kraken/pause`, risk: 'read', label: 'Kraken automation pause state' },
   { method: 'GET', path: `${GW}/webhook-deliveries`, risk: 'read', label: 'Webhook deliveries' },
   { method: 'GET', path: `${GW}/orphan-transactions`, risk: 'read', label: 'Orphan transactions' },
   { method: 'GET', path: `${GW}/fee-wallets`, risk: 'read', label: 'Fee wallets' },
@@ -152,6 +153,29 @@ export const ENDPOINTS: Endpoint[] = [
   { method: 'POST', path: `${GW}/treasury/destinations/:id/mark-verified`, risk: 'money', label: 'Mark treasury destination verified' },
   { method: 'POST', path: `${GW}/treasury/destinations/:id/transfer`, risk: 'money', label: 'Transfer to treasury' },
   { method: 'POST', path: `${GW}/exchange/kraken/run`, risk: 'money', label: 'Run Kraken exchange' },
+  // Resuming lets withdrawals / deposits / sells move money again.
+  {
+    method: 'POST',
+    path: `${GW}/exchange/kraken/pause`,
+    risk: 'money',
+    label: 'Change Kraken pause stages / monthly schedule',
+    hint:
+      'Sets WHICH stages a pause covers and the monthly schedule, both at once. Body: { stages, schedule: { enabled, pauseDay, resumeDay } }. ' +
+      'stages: at least one of "withdraw" (Kraken USD to the saved bank), "trade" (sell/convert crypto to USD), "deposit" (scheduled treasury transfers of pool crypto to Kraken). ' +
+      'schedule: UTC days 1-31; paused from pauseDay 00:00 UTC until resumeDay 00:00 UTC every month, wrapping into the next month when resumeDay < pauseDay (28 and 7 = 28th to 7th); days past a month end use its last day; enabled:false keeps the days but stops the schedule. ' +
+      'Read GET .../pause first and copy the current value of anything the operator did not ask to change (this call replaces both fields). Do not send expectedVersion.',
+  },
+  {
+    method: 'POST',
+    path: `${GW}/exchange/kraken/pause/manual`,
+    risk: 'money',
+    label: 'Pause or resume Kraken automation now',
+    hint:
+      'Body: { action, until? }. action "pause" = pause the saved stages now, until resumed or until `until`; "resume" = run again now (inside a scheduled window it runs until that window ends, or until `until`); "clear" = drop the manual pause/resume and follow the schedule. ' +
+      'until: an ISO-8601 time with Z, e.g. "2026-12-10T00:00:00Z" (or epoch ms), in the future and within 366 days. ' +
+      'A manual pause covers only the stages saved with POST .../pause: if the operator asks to pause a stage that is not saved, add it there first (same batch, that call first). Do not send expectedVersion. ' +
+      'Read GET .../pause first: state.paused/source/pausedStages/nextChange say what is held and until when (epoch ms, UTC).',
+  },
   { method: 'POST', path: `${GW}/fee-wallets/:family/use-pool`, risk: 'money', label: 'Use pool as fee wallet' },
   { method: 'DELETE', path: `${GW}/fee-wallets/:family`, risk: 'money', label: 'Remove fee wallet' },
   { method: 'POST', path: `${GW}/fee-wallets/tron/freeze`, risk: 'money', label: 'Freeze TRX for resources' },

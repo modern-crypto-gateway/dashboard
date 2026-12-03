@@ -402,6 +402,8 @@ async function postChat(
   const page = typeof body.page === 'string' && PAGE_RX.test(body.page) ? body.page : undefined
   const storeId = typeof body.storeId === 'string' && STORE_ID_RX.test(body.storeId) ? body.storeId : undefined
   const context = [
+    // Lets the model turn "for 3 days" / "until Friday" into a real time.
+    `it is now ${new Date().toISOString().slice(0, 16)}Z`,
     page ? `The operator is on the dashboard page ${page}` : '',
     storeId ? `the selected store is ${storeId}` : '',
   ]

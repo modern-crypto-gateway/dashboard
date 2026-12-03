@@ -61,6 +61,9 @@ const RULES: readonly Rule[] = [
   r(POST, `/api/gw/admin/treasury/destinations/${SEG}/mark-verified`, 'Mark a treasury destination verified'),
   r(POST, `/api/gw/admin/treasury/destinations/${SEG}/transfer`, 'Transfer to treasury', DRY),
   r(POST, `/api/gw/admin/exchange/kraken/run`, 'Run the Kraken exchange', DRY),
+  // Resuming (or narrowing the paused stages) lets money move again.
+  r(POST, `/api/gw/admin/exchange/kraken/pause`, 'Change the Kraken pause schedule'),
+  r(POST, `/api/gw/admin/exchange/kraken/pause/manual`, 'Pause or resume Kraken automation'),
   r(POST, `/api/gw/admin/fee-wallets/${SEG}/use-pool`, 'Switch fee wallet to the pool'),
   // Importing a key the caller knows would let them drain the fee wallet.
   r(POST, `/api/gw/admin/fee-wallets/${SEG}/import`, 'Import a fee wallet'),

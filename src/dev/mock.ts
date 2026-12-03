@@ -42,6 +42,7 @@ import {
 } from './mockData'
 import { DAY, HOUR, MIN, fromRaw, gen, iso, sec, toRaw, usd } from './mockUtil'
 import { isDryRunBody, moneyActionFor, STEPUP_HEADER } from '../../shared/moneyRoutes'
+import { createMockPause } from './mockPause'
 
 /* ── preview flags ─────────────────────────────────────────── */
 
@@ -115,6 +116,7 @@ function buildRoutes(db: MockDb, flags: Set<Flag>, auth: { authenticated: boolea
   const empty = flags.has('empty')
   const list = <T>(rows: T[]): T[] => (empty ? [] : rows)
   const now = () => Date.now()
+  const pause = createMockPause(empty ? 'empty' : 'demo')
 
   const merchantById = (id: string) => db.merchants.find((m) => m.id === id)
   const page = <T>(rows: T[], q: URLSearchParams, fallback = 50) => {
@@ -1167,6 +1169,19 @@ function buildRoutes(db: MockDb, flags: Set<Flag>, auth: { authenticated: boolea
       }
     }),
     route('GET', '/api/gw/admin/exchange/kraken/actions', () => ({ actions: list(db.exchangeActions) })),
+    route('GET', '/api/gw/admin/exchange/kraken/pause', () => pause.get()),
+    route('POST', '/api/gw/admin/exchange/kraken/pause', ({ body }) => {
+      const res = pause.update(body)
+      if ('error' in res) return R(res.status, { error: res.error })
+      db.exchangeActions.unshift(res.row)
+      return res.view
+    }),
+    route('POST', '/api/gw/admin/exchange/kraken/pause/manual', ({ body }) => {
+      const res = pause.manual(body)
+      if ('error' in res) return R(res.status, { error: res.error })
+      db.exchangeActions.unshift(res.row)
+      return res.view
+    }),
     route('GET', '/api/gw/admin/exchange/kraken/destinations', () => ({ destinations: list(db.exchange.withdrawKeys) })),
     route('POST', '/api/gw/admin/exchange/kraken/run', ({ body }) => {
       const result = {

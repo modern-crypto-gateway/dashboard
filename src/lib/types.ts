@@ -738,6 +738,8 @@ export type ExchangeRunResult = {
   filled: number
   canceled: number
   withdrawals: number
+  /** Stages the operator pause held during this run (absent on older gateways). */
+  pausedStages?: PauseStage[]
   skipped: Array<{ asset: string; reason: string }>
   errors: string[]
   /** Epoch ms. */
@@ -789,7 +791,8 @@ export type ExchangeStatus = {
   error: string | null
 }
 
-export type ExchangeActionKind = 'sell' | 'market_sell' | 'withdraw'
+/** `pause` = an operator pause/resume audit entry (no money moved). */
+export type ExchangeActionKind = 'sell' | 'market_sell' | 'withdraw' | 'pause'
 
 export type ExchangeActionStatus =
   | 'validated'
@@ -799,6 +802,9 @@ export type ExchangeActionStatus =
   | 'failed'
   | 'requested'
   | 'completed'
+  | 'paused'
+  | 'resumed'
+  | 'updated'
 
 export type ExchangeAction = {
   id: string
@@ -820,8 +826,39 @@ export type ExchangeAction = {
   cost: string | null
   fee: string | null
   error: string | null
+  /** Free text on `pause` entries (who/what changed, effect, next change). */
+  note?: string | null
   createdAt: number
   updatedAt: number
+}
+
+/* ── Kraken automation pause (admin, 2FA step-up on writes) ── */
+
+/** withdraw = Kraken USD → saved bank; deposit = scheduled treasury transfers to Kraken; trade = auto-sell to USD. */
+export type PauseStage = 'withdraw' | 'deposit' | 'trade'
+
+export type PauseWindow = { start: number; end: number }
+
+export type AutomationPauseView = {
+  settings: {
+    stages: PauseStage[]
+    manual: { mode: 'none' | 'pause' | 'resume'; until: number | null; setAt: number | null }
+    schedule: { enabled: boolean; pauseDay: number | null; resumeDay: number | null }
+    version: number
+    updatedAt: number | null
+  }
+  state: {
+    at: number
+    paused: boolean
+    source: 'manual' | 'schedule' | null
+    pausedStages: PauseStage[]
+    manualActive: boolean
+    scheduleWindow: PauseWindow | null
+    nextChange: { at: number; paused: boolean } | null
+  }
+  /** Current (if any) and next scheduled windows. */
+  upcomingWindows: PauseWindow[]
+  timezone: 'UTC'
 }
 
 export type PayoutBatchRowResult =

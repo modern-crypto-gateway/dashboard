@@ -48,6 +48,7 @@ import type {
 } from '@/lib/types'
 
 import { Addr } from '@/components/Addr'
+import { KrakenPauseCard } from '@/components/AutomationPause'
 import { CopyButton } from '@/components/CopyButton'
 import { TokenIcon } from '@/components/CryptoIcon'
 import { Pager, RowAvatar, TableCard, TableToolbar, usePaged } from '@/components/DataTable'
@@ -124,6 +125,9 @@ const ACTION_TONE: Record<ExchangeActionStatus, StatusTone> = {
   failed: 'bad',
   requested: 'warn',
   completed: 'ok',
+  paused: 'warn',
+  resumed: 'ok',
+  updated: 'info',
 }
 
 const ORDER_TONE: Record<ExchangeOpenOrder['status'], StatusTone> = {
@@ -283,6 +287,12 @@ export function ExchangePage() {
   const actions = React.useMemo(
     () => actionsQ.data?.actions ?? [],
     [actionsQ.data],
+  )
+  // Orders and withdrawals only — pause/resume audit entries move no money
+  // and stay out of the activity charts (the journal below shows them).
+  const moneyActions = React.useMemo(
+    () => actions.filter((a) => a.kind !== 'pause'),
+    [actions],
   )
 
   const invalidate = () => qc.invalidateQueries({ queryKey: EXCHANGE_KEY })
@@ -456,9 +466,10 @@ export function ExchangePage() {
         <>
           <RouteCard status={status} run={latestRun} now={now} />
           {!configured && <NotConfigured />}
-          <SummaryTiles status={status} actions={actions} run={latestRun} now={now} />
+          <KrakenPauseCard />
+          <SummaryTiles status={status} actions={moneyActions} run={latestRun} now={now} />
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
-            <ActivityCard actions={actions} loading={actionsQ.isLoading} />
+            <ActivityCard actions={moneyActions} loading={actionsQ.isLoading} />
             {configured ? (
               <BalanceMix rows={status.balances} />
             ) : (
@@ -1600,6 +1611,7 @@ const KIND_META: Record<
   sell: { label: 'Sell', icon: ArrowUpRight },
   market_sell: { label: 'Market sell', icon: Zap },
   withdraw: { label: 'Withdraw', icon: Banknote },
+  pause: { label: 'Pause control', icon: Pause },
 }
 
 function ActionsJournal({
@@ -1684,6 +1696,7 @@ function ActionsJournal({
 
 function ActionRow({ a }: { a: ExchangeAction }) {
   const [open, setOpen] = React.useState(false)
+  if (a.kind === 'pause') return <PauseActionRow a={a} />
   const hasDetails =
     a.error != null || a.executedVolume != null || a.cost != null || a.fee != null
   const kind = KIND_META[a.kind] ?? KIND_META.sell
@@ -1822,5 +1835,39 @@ function ActionRow({ a }: { a: ExchangeAction }) {
         </Tr>
       )}
     </>
+  )
+}
+
+/** Pause/resume audit entry: stages in `asset`, the description in `note`. */
+function PauseActionRow({ a }: { a: ExchangeAction }) {
+  return (
+    <Tr>
+      <Td>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--bg-2)] text-[var(--fg-2)]">
+            {a.status === 'resumed' ? <Play className="size-4" /> : <Pause className="size-4" />}
+          </span>
+          <div className="min-w-0">
+            <div className="font-medium">Pause control</div>
+            <div className="font-mono text-xs text-[var(--fg-3)]">{a.asset}</div>
+          </div>
+        </div>
+      </Td>
+      <Td>
+        <StatusPill tone={ACTION_TONE[a.status] ?? 'wait'}>{a.status}</StatusPill>
+      </Td>
+      <Td colSpan={4} className="max-w-[520px] text-xs text-[var(--fg-2)]">
+        <span className="line-clamp-2 break-words" title={a.note ?? undefined}>
+          {a.note ?? '—'}
+        </span>
+      </Td>
+      <Td
+        align="right"
+        className="text-sm whitespace-nowrap text-[var(--fg-2)]"
+        title={fmtLocal(a.createdAt, { seconds: true })}
+      >
+        {rel(a.createdAt)}
+      </Td>
+    </Tr>
   )
 }

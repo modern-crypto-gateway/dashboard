@@ -62,6 +62,7 @@ import { TokenIcon, TokenOnChain } from '@/components/CryptoIcon'
 import { Pager, TableCard, TableSearch, TableToolbar, usePaged } from '@/components/DataTable'
 import { Field } from '@/components/Field'
 import { PageHeader } from '@/components/PageHeader'
+import { DepositPauseBanner } from '@/components/AutomationPause'
 import {
   Callout,
   EmptyState,
@@ -533,6 +534,8 @@ export function TreasuryPage() {
           </>
         }
       />
+
+      <DepositPauseBanner />
 
       <SummaryTiles
         destinations={destinations}

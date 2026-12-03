@@ -259,6 +259,10 @@ function AssistantPanel({
       await streamAssistant(action, body, onEvent)
     } finally {
       setStreaming(false)
+      // Approved changes ran on the server: refresh the open screens
+      // (Exchange pause card, Treasury, payouts …) instead of waiting for
+      // their polling interval.
+      if (action === 'approve') void qc.invalidateQueries({ queryKey: ['gw'] })
       void qc.invalidateQueries({ queryKey: assistantStateQuery.queryKey })
       if (cid) void qc.invalidateQueries({ queryKey: conversationKey(cid) })
     }
