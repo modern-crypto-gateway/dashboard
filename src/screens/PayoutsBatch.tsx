@@ -282,7 +282,9 @@ export function PayoutsBatchPage() {
       {!canSubmit && active ? (
         <NoApiKeyCard />
       ) : active && canSubmit ? (
-        <BatchForm merchantId={active.id} />
+        // Keyed by store: a CSV preview or a submitted batch's result belongs
+        // to the store it was made for, so a switch starts a fresh form.
+        <BatchForm key={active.id} merchantId={active.id} />
       ) : null}
     </div>
   )

@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Link } from 'react-router-dom'
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Activity,
@@ -38,7 +38,12 @@ import {
   truncateAddr,
   useNow,
 } from '@/lib/format'
-import { useActiveMerchant, useMerchants } from '@/lib/merchants'
+import {
+  useActiveMerchant,
+  useDropOnStoreSwitch,
+  useMerchants,
+  useStoreSwitched,
+} from '@/lib/merchants'
 import type {
   ChainInventoryEntry,
   Family,
@@ -346,7 +351,16 @@ export function InvoicesPage() {
 
   const [filters, setFilters] = React.useState<FilterValues>({})
   const [createOpen, setCreateOpen] = React.useState(false)
-  const [detailId, setDetailId] = useUrlParam('invoice')
+  const [urlDetailId, setDetailId] = useUrlParam('invoice')
+
+  // Switching store drops everything that belonged to the old one: its
+  // filters, an open create dialog and the open invoice (page resets below).
+  const storeSwitched = useStoreSwitched(active?.id ?? null)
+  if (storeSwitched) {
+    setFilters({})
+    setCreateOpen(false)
+  }
+  const detailId = useDropOnStoreSwitch(urlDetailId, setDetailId, storeSwitched)
 
   const canList =
     !!active && active.source !== 'gateway-only' && active.apiKeyFingerprint !== null
@@ -391,7 +405,10 @@ export function InvoicesPage() {
         hasMore: res?.hasMore === true,
       } satisfies InvoiceListResponse
     },
-    placeholderData: keepPreviousData,
+    // Keep the previous page on screen while paging or filtering, but never
+    // another store's rows: a switch shows the loading state instead.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[2] === (active?.id ?? null) ? prev : undefined,
     refetchInterval: 30_000,
   })
 
