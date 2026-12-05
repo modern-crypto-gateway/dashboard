@@ -1123,7 +1123,13 @@ function buildRoutes(db: MockDb, flags: Set<Flag>, auth: { authenticated: boolea
     route('PATCH', '/api/gw/admin/treasury/destinations/:id', ({ params, body }) => {
       const d = db.destinations.find((x) => x.id === params.id)
       if (!d) return notFound('Destination')
-      Object.assign(d, body, { updatedAt: now() })
+      // Same rule as the gateway: only a verified destination can be enabled;
+      // pausing keeps verifiedAt and stamps disabledAt.
+      if (body.enabled === true && d.verifiedAt == null) {
+        return R(409, { error: { code: 'TREASURY_NOT_VERIFIED', message: 'Run a verification transfer and mark the destination verified before enabling it.' } })
+      }
+      const toggled = typeof body.enabled === 'boolean' ? { disabledAt: body.enabled ? null : now() } : {}
+      Object.assign(d, body, toggled, { updatedAt: now() })
       return { destination: d }
     }),
     route('DELETE', '/api/gw/admin/treasury/destinations/:id', ({ params }) => {

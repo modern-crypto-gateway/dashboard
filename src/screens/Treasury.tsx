@@ -169,14 +169,14 @@ const ERROR_TEXT: Record<string, string> = {
   TREASURY_NOT_FOUND: 'Destination no longer exists',
   TREASURY_NOT_VERIFIED:
     'Destination is not verified yet — send a verification transfer and mark it verified first',
-  TREASURY_DISABLED: 'Destination is disabled — enable it before transferring',
+  TREASURY_DISABLED: 'Destination is paused — resume it before transferring',
   TREASURY_VERIFICATION_PENDING:
     'The verification payout has not confirmed on-chain yet. Wait for it to confirm and arrive at the exchange, then mark verified again.',
   TREASURY_IN_FLIGHT:
     'A previous transfer still has pending legs — wait for them to settle',
   TREASURY_DAILY_CAP: 'Rolling 24 h cap reached — try again later',
   TREASURY_IN_USE:
-    'Destination has transfers and cannot be deleted — disable it instead',
+    'Destination has transfers and cannot be deleted — pause it instead',
 }
 
 const BLOCKED_TEXT: Record<
@@ -298,26 +298,30 @@ function gatingOf(d: TreasuryDestination) {
   const transferTitle = !verified
     ? 'Verify the destination first'
     : !d.enabled
-      ? 'Enable the destination first'
+      ? 'Resume the destination first'
       : 'Dry-run preview first, then confirm'
+  // A verified destination is paused/resumed: the gateway keeps its
+  // verification when it is disabled, so resuming needs no new test transfer.
   const toggleTitle =
     !verified && !d.enabled
       ? 'Only verified destinations can be enabled'
       : d.enabled
-        ? 'Stops manual and scheduled transfers'
-        : 'Allows transfers'
+        ? 'Pause: stops manual and scheduled transfers. It stays verified, so you can resume any time without a new test transfer.'
+        : 'Resume transfers — no new test transfer needed. A scheduled run that came due while paused starts within a minute.'
+  const toggleLabel = !verified ? 'Enable' : d.enabled ? 'Pause' : 'Resume'
   return {
     verified,
     canTransfer,
     transferTitle,
     toggleTitle,
+    toggleLabel,
     toggleBlocked: !verified && !d.enabled,
   }
 }
 
 function destinationTone(d: TreasuryDestination): { tone: StatusTone; label: string } {
   if (d.verifiedAt == null) return { tone: 'warn', label: 'Unverified' }
-  if (!d.enabled) return { tone: 'off', label: 'Disabled' }
+  if (!d.enabled) return { tone: 'off', label: 'Paused' }
   return { tone: 'ok', label: 'Enabled' }
 }
 
@@ -356,7 +360,13 @@ function useDestinationMutations(d: TreasuryDestination, onChanged: () => void) 
         { method: 'PATCH', body: JSON.stringify({ enabled: !d.enabled }) },
       ),
     onSuccess: () => {
-      toast.success(d.enabled ? 'Destination disabled' : 'Destination enabled')
+      toast.success(
+        d.enabled
+          ? 'Destination paused — still verified, resume any time'
+          : d.verifiedAt != null
+            ? 'Destination resumed'
+            : 'Destination enabled',
+      )
       onChanged()
     },
     onError: (e) => toast.error(errText(e, 'Update failed')),
@@ -507,7 +517,8 @@ export function TreasuryPage() {
                 One allow-listed exchange address per chain and token. Refund-held
                 credits and the float stay put; per-transfer and 24 h caps bound
                 every run. New destinations start disabled: send a test transfer,
-                confirm it arrived, mark verified, then enable.
+                confirm it arrived, mark verified, then enable. After that, Pause
+                and Resume never need a new test transfer.
               </TooltipContent>
             </Tooltip>
           </>
@@ -812,7 +823,7 @@ function SummaryTiles({
           <SegmentedBar
             parts={[
               { key: 'on', name: 'Enabled', value: s.enabled, color: 'var(--chart-1-fill)' },
-              { key: 'off', name: 'Disabled', value: total - s.enabled, color: 'var(--chart-muted)' },
+              { key: 'off', name: 'Paused / off', value: total - s.enabled, color: 'var(--chart-muted)' },
             ]}
           />
         }
@@ -1085,8 +1096,8 @@ function DestinationMenu({
         >
           {d.enabled ? <Pause /> : <Play />}
           <MenuText
-            label={d.enabled ? 'Disable' : 'Enable'}
-            hint={g.toggleBlocked ? g.toggleTitle : undefined}
+            label={g.toggleLabel}
+            hint={g.toggleBlocked ? g.toggleTitle : g.verified ? 'Stays verified' : undefined}
           />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => handlers.onEdit(d)}>
@@ -1104,7 +1115,7 @@ function DestinationMenu({
           <Trash2 />
           <MenuText
             label="Delete"
-            hint={hasTransfers ? 'Has transfers — disable it instead' : undefined}
+            hint={hasTransfers ? 'Has transfers — pause it instead' : undefined}
           />
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -1284,6 +1295,13 @@ function DestinationSheet({
                     <Muted>Not yet</Muted>
                   )}
                 </Fact>
+                {g.verified && !d.enabled && d.disabledAt != null && (
+                  <Fact icon={Pause} label="Paused">
+                    <span className="figure">
+                      {fmtLocal(d.disabledAt)} <Muted>({fmtRelDelta(d.disabledAt - now)})</Muted>
+                    </span>
+                  </Fact>
+                )}
                 <Fact icon={Calendar} label="Created">
                   <span className="figure">{fmtLocal(d.createdAt)}</span>
                 </Fact>
@@ -1349,7 +1367,7 @@ function DestinationSheet({
                 disabled={g.toggleBlocked || toggle.isPending}
               >
                 {d.enabled ? <Pause className="size-4" /> : <Play className="size-4" />}
-                {d.enabled ? 'Disable' : 'Enable'}
+                {g.toggleLabel}
               </Button>
             </span>
           )}
@@ -1385,7 +1403,7 @@ function DestinationHero({
     { key: 'added', label: 'Added', done: true },
     { key: 'test', label: 'Test sent', done: verified || d.lastTransferId != null },
     { key: 'verified', label: 'Verified', done: verified },
-    { key: 'enabled', label: 'Enabled', done: d.enabled },
+    { key: 'enabled', label: verified && !d.enabled ? 'Active (paused)' : 'Enabled', done: d.enabled },
   ]
   const nextIdx = steps.findIndex((s) => !s.done)
   return (
@@ -2511,7 +2529,8 @@ function DeleteDestinationDialog({
           <DialogDescription>
             Removes the allow-list entry. Only possible while the destination
             has no transfers; once it has any, prefer{' '}
-            <span className="font-medium">Disable</span>.
+            <span className="font-medium">Pause</span> — it keeps the
+            verification, so resuming needs no new test transfer.
           </DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-3 rounded-xl border border-border bg-[var(--bg-2)] px-4 py-3">
