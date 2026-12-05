@@ -46,6 +46,8 @@ const RULES: readonly Rule[] = [
   r(['PATCH'], `/api/merchants/${SEG}`, 'Change store settings'),
   // A new key can carry payouts:write and is shown in plain text once.
   r(POST, `/api/merchants/${SEG}/api-keys`, 'Create a store API key'),
+  // A new store comes with its website key, shown in plain text once.
+  r(POST, `/api/merchants`, 'Create a store'),
 
   /* gateway admin proxy */
   r(POST, `/api/gw/admin/payouts/${SEG}/recover`, 'Recover a held payout'),
@@ -76,6 +78,7 @@ const RULES: readonly Rule[] = [
   // through the generic admin proxy.
   r(['PATCH'], `/api/gw/admin/merchants/${SEG}`, 'Change store settings'),
   r(POST, `/api/gw/admin/merchants/${SEG}/api-keys`, 'Create a store API key'),
+  r(POST, `/api/gw/admin/merchants`, 'Create a store'),
 ]
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])

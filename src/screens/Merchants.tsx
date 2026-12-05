@@ -1123,7 +1123,6 @@ function ApiKeysSection({ m }: { m: Merchant }) {
     staleTime: 10_000,
   })
   const [createOpen, setCreateOpen] = React.useState(false)
-  const [revealed, setRevealed] = React.useState<string | null>(null)
   const [revokeTarget, setRevokeTarget] = React.useState<MerchantApiKey | null>(null)
   const [showRevoked, setShowRevoked] = React.useState(false)
 
@@ -1301,11 +1300,7 @@ function ApiKeysSection({ m }: { m: Merchant }) {
         merchantId={m.id}
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={(apiKey) => {
-          setCreateOpen(false)
-          setRevealed(apiKey)
-          qc.invalidateQueries({ queryKey })
-        }}
+        onCreated={() => qc.invalidateQueries({ queryKey })}
       />
 
       <ConfirmDialog
@@ -1326,13 +1321,6 @@ function ApiKeysSection({ m }: { m: Merchant }) {
         pending={revoke.isPending}
         onConfirm={() => revokeTarget && revoke.mutate(revokeTarget)}
       />
-
-      <RevealOnceDialog
-        value={revealed}
-        title="New API key"
-        description="Shown once and not stored by this dashboard. Copy it into the store's website or app settings now."
-        onClose={() => setRevealed(null)}
-      />
     </>
   )
 }
@@ -1346,15 +1334,18 @@ function CreateApiKeyDialog({
   merchantId: string
   open: boolean
   onOpenChange: (v: boolean) => void
-  onCreated: (apiKey: string) => void
+  onCreated: () => void
 }) {
   const [label, setLabel] = React.useState('')
   const [scopes, setScopes] = React.useState<ApiKeyScope[]>(DEFAULT_SCOPES)
+  // Plaintext of the key just made: shown in this same dialog, then dropped.
+  const [created, setCreated] = React.useState<string | null>(null)
 
-  // Fresh form every time the dialog opens.
+  // Fresh form every time the dialog opens; forget the key when it closes.
   const [prevOpen, setPrevOpen] = React.useState(open)
   if (prevOpen !== open) {
     setPrevOpen(open)
+    setCreated(null)
     if (open) {
       setLabel('')
       setScopes(DEFAULT_SCOPES)
@@ -1375,7 +1366,8 @@ function CreateApiKeyDialog({
       ),
     onSuccess: (res) => {
       toast.success('API key created')
-      onCreated(res.apiKey)
+      setCreated(res.apiKey)
+      onCreated()
     },
     onError: (e: ApiError) => toast.error(e.message || 'Could not create key'),
   })
@@ -1389,8 +1381,22 @@ function CreateApiKeyDialog({
   const sendsPayouts = scopes.includes('payouts:write')
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      // Stay open while the key is being made, so its one-time reveal has
+      // somewhere to show.
+      onOpenChange={(v) => (v || !create.isPending) && onOpenChange(v)}
+    >
       <DialogContent>
+        {created ? (
+          <RevealOnceBody
+            title="New API key"
+            description="Shown once and not stored by this dashboard. Copy it into the store's website or app settings now."
+            secrets={[{ value: created }]}
+            onDone={() => onOpenChange(false)}
+          />
+        ) : (
+        <>
         <DialogHeader>
           <DialogTitle>New API key</DialogTitle>
           <DialogDescription>
@@ -1402,7 +1408,7 @@ function CreateApiKeyDialog({
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault()
-            if (scopes.length > 0) create.mutate()
+            if (scopes.length > 0 && !create.isPending) create.mutate()
           }}
         >
           <Field label="Name" hint="e.g. “Main website”">
@@ -1470,7 +1476,12 @@ function CreateApiKeyDialog({
             <p className="text-xs text-destructive">Pick at least one permission.</p>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={create.isPending}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={scopes.length === 0 || create.isPending}>
@@ -1478,6 +1489,8 @@ function CreateApiKeyDialog({
             </Button>
           </DialogFooter>
         </form>
+        </>
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -2936,32 +2949,75 @@ function RevealOnceDialog({
   return (
     <Dialog open={!!value} onOpenChange={(v) => !v && onClose()}>
       <DialogContent>
-        <DialogHeader>
-          <span className="mb-2 grid size-10 place-items-center rounded-xl bg-[var(--warn-bg)] text-[var(--st-warn)] ring-1 ring-[var(--warn-border)]">
-            <KeyRound className="size-5" />
-          </span>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
         {value && (
-          <Callout
-            tone="warn"
-            icon={KeyRound}
-            title="Copy it now — it won't be shown again."
-          >
-            <div className="mt-2 flex items-start gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
-              <code className="min-w-0 flex-1 font-mono text-sm break-all text-foreground select-all">
-                {value}
-              </code>
-              <CopyButton value={value} label="Copy" className="shrink-0" />
-            </div>
-          </Callout>
+          <RevealOnceBody
+            title={title}
+            description={description}
+            secrets={[{ value }]}
+            onDone={onClose}
+          />
         )}
-        <DialogFooter>
-          <Button onClick={onClose}>Done</Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/**
+ * The "copy it now" view. Create dialogs swap their form for this inside the
+ * same <DialogContent> instead of opening a second dialog: a second modal
+ * opened while the first is closing (inside the store drawer, itself a
+ * modal) stacked its backdrop over the key and left it dimmed and blurred.
+ */
+function RevealOnceBody({
+  title,
+  description,
+  secrets,
+  note,
+  onDone,
+}: {
+  title: string
+  description: React.ReactNode
+  secrets: { label?: string; value: string }[]
+  note?: React.ReactNode
+  onDone: () => void
+}) {
+  return (
+    <>
+      <DialogHeader>
+        <span className="mb-2 grid size-10 place-items-center rounded-xl bg-[var(--warn-bg)] text-[var(--st-warn)] ring-1 ring-[var(--warn-border)]">
+          <KeyRound className="size-5" />
+        </span>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </DialogHeader>
+      {secrets.length > 0 && (
+        <Callout
+          tone="warn"
+          icon={KeyRound}
+          title="Copy it now — it won't be shown again."
+        >
+          <div className="mt-2 space-y-2">
+            {secrets.map((s, i) => (
+              <div key={s.label ?? i}>
+                {s.label && (
+                  <div className="mb-1 text-xs font-medium text-[var(--fg-2)]">{s.label}</div>
+                )}
+                <div className="flex items-start gap-2 rounded-xl border border-border bg-card px-3 py-2.5">
+                  <code className="min-w-0 flex-1 font-mono text-sm break-all text-foreground select-all">
+                    {s.value}
+                  </code>
+                  <CopyButton value={s.value} label="Copy" className="shrink-0" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </Callout>
+      )}
+      {note}
+      <DialogFooter>
+        <Button onClick={onDone}>Done</Button>
+      </DialogFooter>
+    </>
   )
 }
 
@@ -3036,6 +3092,9 @@ function CreateMerchantDialog({
   const [under, setUnder] = React.useState('')
   const [over, setOver] = React.useState('')
   const [cooldown, setCooldown] = React.useState('')
+  // What the new store hands out once (website key, webhook secret): shown in
+  // this same dialog after creation, then dropped.
+  const [created, setCreated] = React.useState<CreatedStore | null>(null)
   const qc = useQueryClient()
 
   // Clear the form on every open → close transition without an effect.
@@ -3048,6 +3107,7 @@ function CreateMerchantDialog({
       setUnder('')
       setOver('')
       setCooldown('')
+      setCreated(null)
     }
   }
 
@@ -3069,33 +3129,72 @@ function CreateMerchantDialog({
       if (under !== '') body.paymentToleranceUnderBps = parseInt(under, 10)
       if (over !== '') body.paymentToleranceOverBps = parseInt(over, 10)
       if (cooldown !== '') body.addressCooldownSeconds = parseInt(cooldown, 10)
-      return api<{ merchant: Merchant }>('/api/merchants', {
+      return api<CreatedStore>('/api/merchants', {
         method: 'POST',
         body: JSON.stringify(body),
       })
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       toast.success('Store created')
       qc.invalidateQueries({ queryKey: merchantsQuery.queryKey })
-      onOpenChange(false)
+      qc.invalidateQueries({ queryKey: apiKeysQueryKey(res.merchant.id) })
+      setCreated(res)
     },
     onError: (e: ApiError) => toast.error(e.message || 'Could not create'),
   })
 
+  const secrets = created
+    ? [
+        ...(created.storeKey
+          ? [{ label: 'Website API key · create & read invoices', value: created.storeKey.apiKey }]
+          : []),
+        ...(created.webhookSecret
+          ? [{ label: 'Webhook signing secret', value: created.webhookSecret }]
+          : []),
+      ]
+    : []
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      // Stay open while the store is being made, so its one-time key has
+      // somewhere to show.
+      onOpenChange={(v) => (v || !create.isPending) && onOpenChange(v)}
+    >
       <DialogContent className="max-w-xl">
+        {created ? (
+          <RevealOnceBody
+            title={`${created.merchant.name} is ready`}
+            description={
+              created.storeKey
+                ? "Give the website key to the store's website or app: it can create and read invoices, nothing else. Shown once and not stored by this dashboard."
+                : 'The store was created.'
+            }
+            secrets={secrets}
+            note={
+              created.storeKey ? undefined : (
+                <Callout tone="warn" title="No website key yet">
+                  {created.storeKeyError ? `${created.storeKeyError}. ` : ''}Open the
+                  store's API keys tab and create one.
+                </Callout>
+              )
+            }
+            onDone={() => onOpenChange(false)}
+          />
+        ) : (
+        <>
         <DialogHeader>
           <DialogTitle>New store</DialogTitle>
           <DialogDescription>
-            Created on the gateway; its API key is sealed here.
+            Created on the gateway. Its main key stays sealed here; you get an
+            invoice-only key for the store's website, shown once.
           </DialogDescription>
         </DialogHeader>
         <form
           className="space-y-5"
           onSubmit={(e) => {
             e.preventDefault()
-            create.mutate()
+            if (!create.isPending) create.mutate()
           }}
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -3183,9 +3282,20 @@ function CreateMerchantDialog({
             </Button>
           </DialogFooter>
         </form>
+        </>
+        )}
       </DialogContent>
     </Dialog>
   )
+}
+
+/** POST /api/merchants answer (worker/routes/merchants.ts). */
+type CreatedStore = {
+  merchant: Merchant
+  /** Invoice-only key for the store's website; null if minting it failed. */
+  storeKey?: { key: MerchantApiKey; apiKey: string } | null
+  storeKeyError?: string
+  webhookSecret?: string
 }
 
 function ImportMerchantDialog({

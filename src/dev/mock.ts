@@ -608,7 +608,24 @@ function buildRoutes(db: MockDb, flags: Set<Flag>, auth: { authenticated: boolea
         updatedAt: t,
       }
       db.merchants.push(m)
-      return { merchant: m, apiKey: `sk_live_${gen.alnum(r, 40)}`, webhookSecret: `whsec_${gen.alnum(r, 32)}` }
+      // Same shape as the Worker: the main key stays sealed server-side; the
+      // response carries the store's invoice-only website key, once.
+      const apiKey = `sk_live_${gen.alnum(r, 40)}`
+      const key: MerchantApiKey = {
+        id: gen.uuid(r),
+        merchantId: m.id,
+        label: 'Website',
+        fingerprint: apiKey.slice(-4),
+        scopes: ['invoices:read', 'invoices:write'],
+        createdAt: iso(now()),
+        revokedAt: null,
+      }
+      db.apiKeys.unshift(key)
+      return {
+        merchant: m,
+        storeKey: { key, apiKey },
+        ...(m.webhookUrl ? { webhookSecret: `whsec_${gen.alnum(r, 32)}` } : {}),
+      }
     }),
     route('POST', '/api/merchants/import', ({ body }) => {
       const t = sec(now())

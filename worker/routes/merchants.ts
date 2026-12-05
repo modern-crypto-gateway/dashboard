@@ -260,6 +260,7 @@ export async function createMerchantViaGateway(
       webhookUrl?: string | null
     }
     apiKey?: string
+    webhookSecret?: string
     error?: { code?: string; message?: string; details?: unknown }
   }
 
@@ -291,8 +292,46 @@ export async function createMerchantViaGateway(
     await writeIndex(env, idx)
   }
 
-  return json({ merchant: publicShape(record) }, { status: 201 })
+  // The main key sealed above keeps full access and stays with this
+  // dashboard. What the store's website needs is a key that can only make
+  // and read invoices: mint one now and hand it over once, so the operator
+  // doesn't have to open API keys and create it by hand. The store exists
+  // either way; if this step fails the operator is told to create the key
+  // from the store's API keys tab.
+  let storeKey: { key: unknown; apiKey: string } | null = null
+  let storeKeyError: string | undefined
+  try {
+    const { status, payload: kp } = await callGateway(
+      env,
+      'POST',
+      `/admin/merchants/${encodeURIComponent(record.id)}/api-keys`,
+      { label: STORE_KEY_LABEL, scopes: STORE_KEY_SCOPES },
+    )
+    if (status === 201 && kp?.key && typeof kp.apiKey === 'string') {
+      storeKey = { key: kp.key, apiKey: kp.apiKey }
+    } else {
+      storeKeyError = kp?.error?.message ?? `Gateway answered ${status}`
+    }
+  } catch (e) {
+    storeKeyError = e instanceof Error ? e.message : String(e)
+  }
+
+  return json(
+    {
+      merchant: publicShape(record),
+      storeKey,
+      ...(storeKeyError ? { storeKeyError } : {}),
+      // Signing secret for a webhook URL given at creation: like the key,
+      // shown once and not kept here.
+      ...(payload.webhookSecret ? { webhookSecret: payload.webhookSecret } : {}),
+    },
+    { status: 201 },
+  )
 }
+
+/** Key minted for a new store's website: invoices only, no payout access. */
+const STORE_KEY_LABEL = 'Website'
+const STORE_KEY_SCOPES = ['invoices:read', 'invoices:write'] as const
 
 /** Import an existing merchant (id + plaintext API key) created outside the dashboard. */
 export async function importMerchant(
